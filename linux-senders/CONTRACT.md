@@ -39,6 +39,11 @@ class NavigationReply:
     raw: bytes            # full EA reply frame
     fields: bytes         # payload fields after the 6-byte header (undecoded)
 
+@dataclass(frozen=True)
+class NotificationSend:
+    writes: int           # 20-byte writes submitted
+    truncated: int = 0    # characters trimmed at the 200-character watch limit
+
 class Hk11Session:        # abstract; both hk11_transport.Hk11Session (Bleak) and
                           # hk11_fake_transport.FakeHk11Session implement this
     async def scan(timeout: float = 8.0) -> list[DeviceInfo]  # advertising devices
@@ -61,6 +66,11 @@ class Hk11Session:        # abstract; both hk11_transport.Hk11Session (Bleak) an
     async def clock_format(twelve_hour: bool) -> None
         # writes AB 00 04 FF 7C 80 <01|00> without response; submitted only,
         # there is no readback -- callers must not claim the setting took effect
+    async def send_notification(title: str, text: str, *, slot: int = 0x21) -> NotificationSend
+        # writes AB <len16> FF 72 80 <slot> 02 "<title>:<text>" as 20-byte
+        # writes (8-byte header + 12 bytes, then 19-byte blocks each behind an
+        # ascending sequence byte), 60 ms apart, never re-sent;
+        # text is trimmed to 200 characters because the watch clips silently there
     async def close(self) -> None
         # idempotent; stops notifications, disconnects
 ```
@@ -80,7 +90,13 @@ hk11ctl --address ADDR serial [--raw] [--timeout N]
 hk11ctl --address ADDR navigation-status [--timeout N]
 hk11ctl --address ADDR find
 hk11ctl --address ADDR clock-format {12,24}
+hk11ctl --address ADDR notify TEXT [--title PC] [--slot 0x21]
 ```
+
+- `notify` pushes one notification and prints `submitted (N writes)`, plus
+  `, truncated M characters` when the text exceeded the watch's 200-character
+  display limit. The colon in `TEXT` splits title from body on the watch, and
+  `--slot` picks the app id (`0x03` SMS, `0x0A` WhatsApp, `0x21` Other).
 
 - `battery` listens up to `--timeout` (default 70s) for an unsolicited AB/91;
   prints `Battery: N%`.

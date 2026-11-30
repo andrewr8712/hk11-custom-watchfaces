@@ -172,6 +172,18 @@ class Hk11Window(QMainWindow):
         self.device_buttons.append(self.find)
         battery_layout.addWidget(self.find, alignment=Qt.AlignmentFlag.AlignLeft)
 
+        self.notify_text = QLineEdit(placeholderText='Notification body')
+        self.notify_text.setAccessibleName('Notification body')
+        self.notify_text.returnPressed.connect(lambda: self.start(self.send_notification))
+        battery_layout.addWidget(self.notify_text)
+        self.notify = QPushButton('Send notification')
+        self.notify.setToolTip('Sends one notification to the watch as title "PC".')
+        self.notify.clicked.connect(lambda: self.start(self.send_notification))
+        self.device_buttons.append(self.notify)
+        battery_layout.addWidget(self.notify, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.notify_status = label('Sent as "PC"; the watch splits on the first colon.', muted=True)
+        battery_layout.addWidget(self.notify_status)
+
         connection, controls = card()
         cards.addWidget(connection, 2, Qt.AlignmentFlag.AlignTop)
         controls.addWidget(label('Watch connection', 'cardTitle'))
@@ -589,6 +601,23 @@ class Hk11Window(QMainWindow):
             return
         self.nav_reply.setText(reply.raw.hex(' '))
         self.log('Navigation status reply received.')
+
+    async def send_notification(self):
+        body = self.notify_text.text().strip()
+        if not body:
+            self.notify_status.setText('Type a message first.')
+            return
+        try:
+            result = await self.session.send_notification('PC', body)
+        except Exception:
+            message = 'Notification could not be sent. Check the connection.'
+        else:
+            note = (f', cut {result.truncated} characters at the 200-character limit'
+                    if result.truncated else '')
+            message = f'Submitted ({result.writes} writes{note}). Check the watch.'
+            self.notify_text.clear()
+        self.notify_status.setText(message)
+        self.log(message)
 
     async def set_clock_format(self):
         message = await self.perform(

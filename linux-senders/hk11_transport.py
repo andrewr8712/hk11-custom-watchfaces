@@ -31,7 +31,9 @@ from hk11_protocol import (
     READ_SERIAL,
     clock_format,
     navigation_status_payload,
+    notification_content,
     parse_battery,
+    truncate_notification,
 )
 
 logger = logging.getLogger(__name__)
@@ -68,6 +70,13 @@ class DeviceInfo:
 class NavigationReply:
     raw: bytes        # full EA reply frame
     fields: bytes     # payload fields after the 6-byte header (undecoded)
+
+
+@dataclass(frozen=True)
+class NotificationSend:
+    """Outcome of one notification push: writes submitted, characters trimmed."""
+    writes: int
+    truncated: int = 0
 
 
 def serial_decoder(data: bytes) -> str | None:
@@ -111,6 +120,7 @@ class Hk11Session:
     NOTIFY_GUARD_SECONDS = 5.0
     QUERY_QUEUE_GUARD_SECONDS = 30.0
     CLEANUP_GUARD_SECONDS = 5.0
+    FRAGMENT_GAP_SECONDS = 0.06      # between fragmented notification writes
 
     def __init__(self) -> None:
         self._client = None
@@ -197,6 +207,22 @@ class Hk11Session:
 
     async def clock_format(self, twelve_hour: bool) -> None:
         await self._write(self._require_connected(), clock_format(twelve_hour))
+
+    async def send_notification(self, title: str, text: str, *, slot: int = 0x21) -> NotificationSend:
+        """Push one notification body; reports writes sent and characters dropped.
+
+        The watch splits on the first colon it is given, so the body is sent as
+        `title:text` the way Wearfit does. Text beyond the watch's 200-character
+        display limit is trimmed here, because the watch accepts it and clips it
+        silently. Frames are written in order with a short gap and never re-sent.
+        """
+        client = self._require_connected()
+        body, dropped = truncate_notification(text)
+        frames = notification_content(slot, f'{title}:{body}')
+        for frame in frames:
+            await self._write(client, frame)
+            await asyncio.sleep(self.FRAGMENT_GAP_SECONDS)
+        return NotificationSend(writes=len(frames), truncated=dropped)
 
     async def send_barrage(self, data: bytes, text: str, progress) -> None:
         from hk11_barrage import transfer

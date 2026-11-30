@@ -17,6 +17,7 @@ uv sync                                    # installs bleak + textual into .venv
 uv run python linux-senders/hk11_tui.py            # interactive TUI
 uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS serial
 uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS battery
+uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS notify 'Build:linux OK'
 ```
 
 The serial is redacted unless `--raw`; `navigation-status` shows raw,
@@ -55,9 +56,10 @@ From the repository root, replace `WATCH_ADDRESS` with your watch's address:
 ```sh
 uv run --no-project --with bleak python linux-senders/read_battery.py WATCH_ADDRESS
 uv run --no-project --with bleak python linux-senders/probe_navigation.py WATCH_ADDRESS
+python3 linux-senders/probe_notification.py --dry-run --send-text 'Title:body'
 ```
 
-The battery reader waits up to 70 seconds for the watch's periodic notification; it does not send a battery request. The navigation probe sends a status query, prints the raw reply, and does not start a route. Neither tool changes watch settings.
+The battery reader waits up to 70 seconds for the watch's periodic notification; it does not send a battery request. The navigation probe sends a status query, prints the raw reply, and does not start a route. `probe_notification.py` is read-only until told otherwise: with no flags it only prints inbound frames, `--toggle` writes one per-app switch (restore it), and `--send-text` writes one message body. See [the notification path](../analysis/notification-path.md) for what the app does and which parts are still unverified.
 
 `hk11_protocol.py` encodes documented frames without opening Bluetooth. Reminder and notification encoders are based on Wearfit captures; they are not verified PC setting controls. Run the offline fixtures without Bluetooth or third-party dependencies:
 

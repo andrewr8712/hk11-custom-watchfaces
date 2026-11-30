@@ -68,6 +68,52 @@ def notification_switch(app: NotificationApp, enabled: bool) -> bytes:
     return _control(0x72, bytes((NotificationApp(app), _flag(enabled))))
 
 
+NOTIFICATION_CONTENT = 0x02          # observed type byte for a message body
+NOTIFICATION_HEADER = 8              # AB len16 FF 72 80 <slot> <type>
+FIRST_CHUNK = 20 - NOTIFICATION_HEADER   # 12 payload bytes in write 1
+BLOCK_CHUNK = 19                     # 19 payload bytes after a sequence byte
+WRITE_SIZE = 20
+# The watch clips the message text here and still accepts every write, so a
+# sender cannot tell from the protocol that its tail was dropped. Measured on
+# hardware: 204 characters in, the first 200 displayed and "ell!" was lost.
+NOTIFICATION_TEXT_LIMIT = 200
+
+
+def truncate_notification(text: str) -> tuple[str, int]:
+    """Trim to the watch's text limit; returns (text, dropped_characters)."""
+    if not isinstance(text, str):
+        raise TypeError('expected str')
+    if len(text) <= NOTIFICATION_TEXT_LIMIT:
+        return text, 0
+    return text[:NOTIFICATION_TEXT_LIMIT], len(text) - NOTIFICATION_TEXT_LIMIT
+
+
+def notification_content(slot: int, body: str) -> list[bytes]:
+    """Encode `setSmartWarnCarryContent` as the 20-byte writes the phone sends.
+
+    Reconstructed from the decompiled builder, not yet observed on a PC capture:
+    `AB len16 FF 72 80 <slot> 02 <utf8 body>` with len16 counting the five bytes
+    after itself plus the body, then the first 12 body bytes in the header write
+    and each later block prefixed by an ascending sequence byte. The app also
+    passes the body through `BleUtil.subString`, whose limit is not decoded, so
+    long text is the caller's responsibility.
+    """
+    if type(slot) is not int or not 0 <= slot <= 0xff:
+        raise ValueError('notification slot must be a byte')
+    if not isinstance(body, str):
+        raise TypeError('expected str')
+    payload = body.encode('utf-8')
+    writes = [b'\xab' + (5 + len(payload)).to_bytes(2, 'big')
+              + bytes((0xff, 0x72, 0x80, slot, NOTIFICATION_CONTENT))
+              + payload[:FIRST_CHUNK]]
+    rest = payload[FIRST_CHUNK:]
+    for index, start in enumerate(range(0, len(rest), BLOCK_CHUNK)):
+        writes.append(bytes((index,)) + rest[start:start + BLOCK_CHUNK])
+    if any(len(write) > WRITE_SIZE for write in writes):
+        raise AssertionError('fragmented write exceeds 20 bytes')
+    return writes
+
+
 def reminder_switches(complete_mask: int) -> bytes:
     """Encode complete known state. A caller must not infer state from stale UI."""
     known = sum(Reminder)

@@ -136,6 +136,23 @@ class CliSubprocessTest(unittest.TestCase):
         self.assertIn('undecoded', proc.stdout)
         self.assertIn('does not start or indicate route guidance', proc.stdout)
 
+    def test_notify_reports_write_count(self):
+        short = self.run_cli('--address', '00:11:22:33:44:55', 'notify', 'hello there')
+        self.assertEqual(short.returncode, EXIT_OK)
+        self.assertEqual(short.stdout.splitlines()[0], 'submitted (2 writes)')
+        self.assertIn('watch', short.stdout)
+        long = self.run_cli('--address', '00:11:22:33:44:55', 'notify',
+                            'x' * 60, '--title', 'Build', '--slot', '0x03')
+        self.assertEqual(long.returncode, EXIT_OK)
+        self.assertRegex(long.stdout, r'submitted \(\d+ writes\)')
+        missing = self.run_cli('--address', '00:11:22:33:44:55', 'notify')
+        self.assertEqual(missing.returncode, EXIT_USAGE)
+
+    def test_notify_reports_truncation(self):
+        proc = self.run_cli('--address', '00:11:22:33:44:55', 'notify', 'z' * 210)
+        self.assertEqual(proc.returncode, EXIT_OK)
+        self.assertIn('truncated 10 characters', proc.stdout)
+
     def test_unknown_device_exit_code_2(self):
         proc = self.run_cli('--address', 'nonexistent-device', 'serial')
         self.assertEqual(proc.returncode, 2)

@@ -14,6 +14,7 @@ Use the data interface, not the separate Call/audio device. Write short commands
 | Clock format | `AB 00 04 FF 7C 80 01` for 12-hour, `… 00` for 24-hour | Visible change and restoration confirmed on the watch face |
 | Navigation status | `EA 00 03 00 09 01` | Two sessions returned `EA 00 08 00 09 01 00 01 40 01 81`. Reply fields are not decoded; no route was started |
 | Scrolling text | Tiled PA bitmap to the `bullet_screen` file target, followed by the `EA/21` display commands | Short ASCII and accented examples visibly scrolled using the standalone Linux sender. The desktop port passed offline checks and awaits a live display check |
+| Notification push | `AB <len16> FF 72 80 <slot> 02 "<title>:<text>"`, then 19-byte blocks each behind an ascending sequence byte | Cards displayed from the GUI and from `probe_notification.py` with the title on one line and the body beneath it; a 102-byte body scrolled in full on tap. **The watch clips the text at 200 characters** and still accepts every write, so senders trim and report it |
 
 A successful BLE write is not proof that a setting took effect. The Linux watch face transfer previously received a file acknowledgement, but visible activation was not verified; use the documented Android sender for installation.
 

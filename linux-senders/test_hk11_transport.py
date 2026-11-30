@@ -84,6 +84,35 @@ class Hk11TransportTest(unittest.IsolatedAsyncioTestCase):
     async def next_write(self):
         return await asyncio.wait_for(self.client.writes.get(), 1)
 
+    async def test_notification_fragments_in_order(self):
+        result = await self.session.send_notification('PC', 'hello from linux')
+        self.assertEqual(result.writes, 2)
+        self.assertEqual(result.truncated, 0)
+        first = await self.next_write()
+        second = await self.next_write()
+        self.assertEqual(first[:8], bytes.fromhex('ab 00 18 ff 72 80 21 02'.replace(' ', '')))
+        self.assertEqual(first[8:], b'PC:hello fro')
+        self.assertEqual(second, b'\x00m linux')
+        self.assertTrue(self.client.writes.empty())
+
+    async def test_notification_trims_text_at_watch_limit(self):
+        result = await self.session.send_notification('PC', 'x' * 250)
+        self.assertEqual(result.truncated, 50)
+        first = await self.next_write()
+        self.assertEqual(int.from_bytes(first[1:3], 'big'), 5 + 203)   # 'PC:' + 200 chars
+        self.assertEqual(result.writes, 1 + -(-(203 - 12) // 19))
+        for _ in range(result.writes - 1):
+            await self.next_write()
+        self.assertTrue(self.client.writes.empty())
+
+    async def test_notification_uses_requested_slot_and_requires_connection(self):
+        await self.session.send_notification('T', 'b', slot=0x03)
+        frame = await self.next_write()
+        self.assertEqual(frame[6], 0x03)
+        await self.session.close()
+        with self.assertRaises(SessionError):
+            await self.session.send_notification('PC', 'x')
+
     async def test_battery_first_concurrent_startup_and_queries(self):
         self.client.notify_release.clear()
         received = []

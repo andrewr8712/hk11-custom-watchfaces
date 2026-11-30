@@ -88,6 +88,11 @@ class Hk11Tui(App):
             with Vertical(classes='panel', id='find-panel'):
                 yield Static('Find device', classes='panel-title')
                 yield Button('Find device', id='find-btn')
+            with Vertical(classes='panel', id='notify-panel'):
+                yield Static('Send notification', classes='panel-title')
+                yield Input(placeholder='Body text', id='notify-text')
+                yield Button('Send to watch', id='notify-btn')
+                yield Label('', id='notify-status')
             with Vertical(classes='panel', id='clock-panel'):
                 yield Static('Clock format', classes='panel-title')
                 yield RadioSet(id='clock-format')
@@ -132,6 +137,8 @@ class Hk11Tui(App):
                               done=self._show_navigation)
         elif button_id == 'serial-toggle':
             self._toggle_serial()
+        elif button_id == 'notify-btn':
+            await self._do_notify()
 
     async def _do_scan(self) -> None:
         self._ensure_session()
@@ -237,6 +244,23 @@ class Hk11Tui(App):
         hex_str = reply.raw.hex(' ')
         self.query_one('#nav-reply', Label).update(f'Reply: {hex_str}')
         self.log_line('Navigation status reply received (undecoded fields).')
+
+    # ----- notification ----------------------------------------------------
+    async def _do_notify(self) -> None:
+        body = self.query_one('#notify-text', Input).value.strip()
+        if not body:
+            self.query_one('#notify-status', Label).update('Enter text to send.')
+            return
+        self.log_line('Sending notification…')
+        await self._guard(self.session.send_notification, 'PC', body,
+                          label='notification', done=self._notified)
+        self.query_one('#notify-text', Input).value = ''
+
+    def _notified(self, result) -> None:
+        note = f', truncated {result.truncated} characters' if result.truncated else ''
+        label = f'Submitted ({result.writes} writes{note})'
+        self.query_one('#notify-status', Label).update(label)
+        self.log_line(f'{label} — verify on the watch.')
 
     # ----- clock format ----------------------------------------------------
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:

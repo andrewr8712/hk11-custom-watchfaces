@@ -1,6 +1,7 @@
 """Textual TUI tests using App.run_test with a fake session stub."""
 import importlib.util
 import unittest
+from types import SimpleNamespace
 
 from hk11_protocol import READ_NAVIGATION_STATUS
 
@@ -33,6 +34,11 @@ class FakeHk11Session:
         self.battery_callback = None
         self.serial = '26062300000000'
         self.close_calls = 0
+        self.notifications = []
+
+    async def send_notification(self, title: str, text: str, *, slot: int = 0x21):
+        self.notifications.append((title, text, slot))
+        return SimpleNamespace(writes=2, truncated=0)
 
     async def scan(self, timeout: float = 8.0):
         self.scan_calls += 1
@@ -75,6 +81,19 @@ class TestHk11Tui(unittest.IsolatedAsyncioTestCase):
         async with app.run_test() as pilot:
             self.assertEqual(app.query_one('#address-input', Input).value,
                              'AA:BB:CC:DD:EE:FF')
+
+    async def test_notify_button_sends_one_notification(self):
+        from textual.widgets import Input, Label
+        app, session = self._make_app()
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.click('#connect-btn')
+            await pilot.pause()
+            app.query_one('#notify-text', Input).value = 'hello from the tui'
+            self.assertTrue(await pilot.click('#notify-btn'))
+            await pilot.pause()
+            self.assertEqual(session.notifications, [('PC', 'hello from the tui', 0x21)])
+            self.assertIn('2 writes', str(app.query_one('#notify-status', Label).render()))
+            self.assertEqual(app.query_one('#notify-text', Input).value, '')
 
     async def test_scan_pick_connect_uses_device_address(self):
         """Regression: connect after scanning picks the scanned address

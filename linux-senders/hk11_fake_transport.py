@@ -28,12 +28,15 @@ from hk11_protocol import (
     READ_SERIAL,
     clock_format as encode_clock_format,
     navigation_status_payload,
+    notification_content as encode_notification_content,
+    truncate_notification,
 )
 from hk11_transport import (
     DeviceInfo,
     DeviceNotFound,
     NavigationReply,
     NoControlCharacteristic,
+    NotificationSend,
     ReplyTimeout,
     SessionError,
     DEVICE_NAME_MARK,
@@ -78,6 +81,7 @@ class FakeHk11Session:
         self.connected = False
         self.closed = False
         self.clock_submitted: bool | None = None
+        self.notifications: list[list[bytes]] = []
         self._subscribers: list = []
         self._battery_listener_active = False
         self._tasks: list[asyncio.Task] = []
@@ -187,6 +191,16 @@ class FakeHk11Session:
         self._require_connected()
         self.clock_submitted = twelve_hour
         self.calls.append(('write', encode_clock_format(twelve_hour)))
+
+    async def send_notification(self, title: str, text: str, *, slot: int = 0x21):
+        self._maybe_raise('send_notification')
+        self._require_connected()
+        body, dropped = truncate_notification(text)
+        frames = encode_notification_content(slot, f'{title}:{body}')
+        for frame in frames:
+            self.calls.append(('write', frame))
+        self.notifications.append(frames)
+        return NotificationSend(writes=len(frames), truncated=dropped)
 
     async def close(self) -> None:
         self._maybe_raise('close')

@@ -106,6 +106,15 @@ async def run(args, session_module: str) -> int:
             print('Verify the clock format change on the watch face.')
             return EXIT_OK
 
+        if args.command == 'notify':
+            result = await session.send_notification(args.title, args.text,
+                                                     slot=args.slot)
+            note = f', truncated {result.truncated} characters' if result.truncated else ''
+            plural = 's' if result.writes != 1 else ''
+            print(f'submitted ({result.writes} write{plural}{note})')
+            print('Verify the notification on the watch.')
+            return EXIT_OK
+
         print(f'error: unhandled command {args.command!r}', file=sys.stderr)
         return EXIT_USAGE
     except module.SessionError as exc:
@@ -164,6 +173,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_clock = sub.add_parser('clock-format', parents=[common],
                              help='set 12- or 24-hour clock format')
     p_clock.add_argument('choice', choices=('12', '24'))
+    p_notify = sub.add_parser('notify', parents=[common],
+                              help='push one notification to the watch')
+    p_notify.add_argument('text', help='body text; a colon splits title from body')
+    p_notify.add_argument('--title', default='PC',
+                          help='title shown above the body (default: PC)')
+    p_notify.add_argument('--slot', type=lambda value: int(value, 0), default=0x21,
+                          help='app slot: 0x03 SMS, 0x0A WhatsApp, 0x21 Other (default)')
     return parser
 
 
