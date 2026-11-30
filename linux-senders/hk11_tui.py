@@ -33,7 +33,7 @@ class Hk11Tui(App):
     .panel-title { text-style: bold; }
     #button-row { height: 3; }
     #button-row Button { margin-right: 1; }
-    #scan-results { height: auto; }
+    #scan-results-slot, #scan-results { height: auto; }
     #log-pane { height: 1fr; min-height: 5; }
     """
     BINDINGS = [('q', 'quit_clean', 'Disconnect & quit')]
@@ -46,7 +46,7 @@ class Hk11Tui(App):
         self.session = None
         self._battery_task = None
         self._serial_full = None
-        self._scan_devices = []
+        self._scan_addresses: dict[RadioButton, str] = {}
         self._serial_mode = SERIAL_REDACT
         self._last_battery = None
 
@@ -68,7 +68,8 @@ class Hk11Tui(App):
             with Horizontal(id='button-row'):
                 yield Button('Scan', id='scan-btn')
                 yield Button('Connect', id='connect-btn')
-            yield RadioSet(id='scan-results')
+            with Vertical(id='scan-results-slot'):
+                yield RadioSet(id='scan-results')
             yield Label('', id='connect-status')
         with Vertical(id='dashboard'):
             with Vertical(classes='panel', id='battery-panel'):
@@ -112,6 +113,7 @@ class Hk11Tui(App):
             return
         if done is not None:
             done(result)
+        return result
 
     # ----- connect screen --------------------------------------------------
     async def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -134,18 +136,24 @@ class Hk11Tui(App):
     async def _do_scan(self) -> None:
         self._ensure_session()
         self.log_line('Scanning for HK11 PRO devices…')
-        await self._guard(self.session.scan, label='scan', done=self._show_scan)
+        devices = await self._guard(self.session.scan, label='scan')
+        if devices is not None:
+            await self._show_scan(devices)
 
-    def _show_scan(self, devices) -> None:
-        radio_set = self.query_one('#scan-results', RadioSet)
-        radio_set.remove_children()
-        self._scan_devices = list(devices)
-        if not devices:
+    async def _show_scan(self, devices) -> None:
+        slot = self.query_one('#scan-results-slot', Vertical)
+        # Removing only the buttons leaves RadioSet's selection pointing at
+        # a detached widget. Replace the whole set for each completed scan.
+        await slot.remove_children()
+        self._scan_addresses = {
+            RadioButton(label=f'{d.name or "HK11 PRO"} ({d.address})'): d.address
+            for d in devices
+        }
+        await slot.mount(RadioSet(*self._scan_addresses, id='scan-results'))
+        if not self._scan_addresses:
             self.log_line('Scan finished: no matching devices.')
             return
-        for d in devices:
-            radio_set.mount(RadioButton(label=f'{d.name or "HK11 PRO"} ({d.address})'))
-        self.log_line(f'Scan finished: {len(devices)} device(s) found.')
+        self.log_line(f'Scan finished: {len(self._scan_addresses)} device(s) found.')
 
     async def _do_connect(self) -> None:
         self._ensure_session()
@@ -153,12 +161,8 @@ class Hk11Tui(App):
         if not address:
             radio_set = self.query_one('#scan-results', RadioSet)
             picked = radio_set.pressed_button
-            if picked is not None:
-                # RadioButton.label is a Content object in Textual >= 8; use
-                # the scan result list instead of parsing the rendered label.
-                index = list(radio_set.children).index(picked)
-                if 0 <= index < len(self._scan_devices):
-                    address = self._scan_devices[index].address
+            if picked is not None and picked.parent is radio_set:
+                address = self._scan_addresses.get(picked, '')
         if not address:
             self.query_one('#connect-status', Label).update('Enter an address or scan and pick one.')
             return

@@ -26,6 +26,7 @@ class FakeHk11Session:
 
     def __init__(self):
         self.scan_calls = 0
+        self.scan_devices = [FakeDeviceInfo('AA:BB:CC:DD:EE:FF')]
         self.connect_calls = []
         self.find_device_calls = 0
         self.clock_calls = []
@@ -35,7 +36,7 @@ class FakeHk11Session:
 
     async def scan(self, timeout: float = 8.0):
         self.scan_calls += 1
-        return [FakeDeviceInfo('AA:BB:CC:DD:EE:FF')]
+        return self.scan_devices
 
     async def connect(self, address, **kwargs):
         self.connect_calls.append(address)
@@ -62,11 +63,10 @@ class FakeHk11Session:
 
 @unittest.skipUnless(_textual_available(), 'textual not installed')
 class TestHk11Tui(unittest.IsolatedAsyncioTestCase):
-    def _make_app(self):
+    def _make_app(self, address='AA:BB:CC:DD:EE:FF'):
         from hk11_tui import Hk11Tui
         session = FakeHk11Session()
-        app = Hk11Tui(session_factory=lambda: session,
-                      address='AA:BB:CC:DD:EE:FF')
+        app = Hk11Tui(session_factory=lambda: session, address=address)
         return app, session
 
     async def test_address_prefilled(self):
@@ -79,18 +79,85 @@ class TestHk11Tui(unittest.IsolatedAsyncioTestCase):
     async def test_scan_pick_connect_uses_device_address(self):
         """Regression: connect after scanning picks the scanned address
         (RadioButton.label is a Content object in Textual >= 8)."""
-        app, session = self._make_app()
-        app._prefill_address = ''
+        app, session = self._make_app(address='')
         async with app.run_test() as pilot:
             await pilot.click('#scan-btn')
             await pilot.pause()
-            from textual.widgets import RadioButton
-            await pilot.click(RadioButton)
+            self.assertTrue(await pilot.click('#scan-results RadioButton'))
             await pilot.pause()
             await pilot.click('#connect-btn')
             await pilot.pause()
             self.assertEqual(session.connect_calls,
                              ['AA:BB:CC:DD:EE:FF'])
+
+    async def test_rescan_requires_a_new_pick(self):
+        from textual.widgets import Label, RadioSet
+        for next_devices in ([], [FakeDeviceInfo('AA:BB:CC:DD:EE:01')]):
+            with self.subTest(next_devices=len(next_devices)):
+                app, session = self._make_app(address='')
+                async with app.run_test() as pilot:
+                    self.assertTrue(await pilot.click('#scan-btn'))
+                    self.assertTrue(await pilot.click('#scan-results RadioButton'))
+                    await pilot.pause()
+                    self.assertIsNotNone(app.query_one('#scan-results', RadioSet).pressed_button)
+
+                    session.scan_devices = next_devices
+                    self.assertTrue(await pilot.click('#scan-btn'))
+                    await pilot.pause()
+                    self.assertTrue(await pilot.click('#connect-btn'))
+                    await pilot.pause()
+                    self.assertEqual(session.scan_calls, 2)
+                    self.assertEqual(session.connect_calls, [])
+                    self.assertIsNone(app.query_one('#scan-results', RadioSet).pressed_button)
+                    status = app.query_one('#connect-status', Label)
+                    self.assertIn('Enter an address or scan and pick one.', str(status.render()))
+
+    async def test_rescan_pick_connect_uses_new_device_address(self):
+        app, session = self._make_app(address='')
+        async with app.run_test() as pilot:
+            self.assertTrue(await pilot.click('#scan-btn'))
+            self.assertTrue(await pilot.click('#scan-results RadioButton'))
+            await pilot.pause()
+
+            session.scan_devices = [FakeDeviceInfo('AA:BB:CC:DD:EE:01'),
+                                    FakeDeviceInfo('AA:BB:CC:DD:EE:02')]
+            self.assertTrue(await pilot.click('#scan-btn'))
+            await pilot.pause()
+            self.assertTrue(await pilot.click('#scan-results RadioButton:last-child'))
+            await pilot.pause()
+            self.assertTrue(await pilot.click('#connect-btn'))
+            await pilot.pause()
+            self.assertEqual(session.scan_calls, 2)
+            self.assertEqual(session.connect_calls, ['AA:BB:CC:DD:EE:02'])
+
+    async def test_connect_ignores_a_detached_scan_pick(self):
+        from textual.widgets import RadioSet
+        app, session = self._make_app(address='')
+        async with app.run_test() as pilot:
+            self.assertTrue(await pilot.click('#scan-btn'))
+            self.assertTrue(await pilot.click('#scan-results RadioButton'))
+            await pilot.pause()
+            radio_set = app.query_one('#scan-results', RadioSet)
+            picked = radio_set.pressed_button
+            self.assertIsNotNone(picked)
+            await picked.remove()
+            self.assertTrue(await pilot.click('#connect-btn'))
+            await pilot.pause()
+            self.assertEqual(session.connect_calls, [])
+
+    async def test_typed_address_takes_priority_over_scan_pick(self):
+        from textual.widgets import RadioSet
+        app, session = self._make_app(address='')
+        async with app.run_test() as pilot:
+            self.assertTrue(await pilot.click('#scan-btn'))
+            self.assertTrue(await pilot.click('#scan-results RadioButton'))
+            await pilot.pause()
+            self.assertIsNotNone(app.query_one('#scan-results', RadioSet).pressed_button)
+            self.assertTrue(await pilot.click('#address-input'))
+            await pilot.press(*'typed-address')
+            self.assertTrue(await pilot.click('#connect-btn'))
+            await pilot.pause()
+            self.assertEqual(session.connect_calls, ['typed-address'])
 
     async def test_find_button_calls_session(self):
         app, session = self._make_app()

@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any, TypeVar
 
 from hk11_protocol import (
     CONTROL_NOTIFY,
@@ -36,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 DEVICE_NAME_MARK = 'HK11 PRO'      # local name must contain this
 EXCLUDED_NAME_MARK = 'Call'        # and must not contain this (audio device)
+_Decoded = TypeVar('_Decoded', str, bytes)
+_PendingReply = tuple[Callable[[bytes], Any], asyncio.Future[tuple[bytes, Any] | None]]
 
 
 class SessionError(Exception):
@@ -103,11 +107,17 @@ def _serial_decoder():
 class Hk11Session:
     """Bleak-backed implementation of the Hk11Session interface."""
 
-    WRITE_GUARD_SECONDS = 5.0   # bounded guard around each write
+    WRITE_GUARD_SECONDS = 5.0
+    NOTIFY_GUARD_SECONDS = 5.0
+    QUERY_QUEUE_GUARD_SECONDS = 30.0
+    CLEANUP_GUARD_SECONDS = 5.0
 
     def __init__(self) -> None:
         self._client = None
-        self._battery_handler = None
+        self._battery_handler: Callable[[int], None] | None = None
+        self._notify_task: asyncio.Task[None] | None = None
+        self._query_lock = asyncio.Lock()
+        self._pending_reply: _PendingReply | None = None
         self._settled = False
 
     # -- discovery ---------------------------------------------------------
@@ -157,21 +167,13 @@ class Hk11Session:
 
     # -- long-lived listener -----------------------------------------------
 
-    async def start_battery_listener(self, callback) -> None:
-        self._require_connected()
-        if self._battery_handler is not None:
-            return
-
-        def receive(_sender, data: bytes) -> None:
-            percentage = parse_battery(data)
-            if percentage is not None:
-                try:
-                    callback(percentage)
-                except Exception:
-                    logger.debug('battery callback raised', exc_info=True)
-
-        await self._client.start_notify(CONTROL_NOTIFY, receive)
-        self._battery_handler = receive
+    async def start_battery_listener(self, callback: Callable[[int], None]) -> None:
+        client = self._require_connected()
+        if self._battery_handler is None:
+            # Register before subscribing: the backend may deliver a frame
+            # before start_notify returns. The first listener owns the slot.
+            self._battery_handler = callback
+        await self._ensure_notifications(client)
 
     # -- queries (subscribe first, write once, never re-send) --------------
 
@@ -187,68 +189,143 @@ class Hk11Session:
     # -- fire-and-forget writes (no reply expected, no subscribe needed) ----
 
     async def find_device(self) -> None:
-        self._require_connected()
-        await self._write(FIND_DEVICE)
+        await self._write(self._require_connected(), FIND_DEVICE)
 
     async def clock_format(self, twelve_hour: bool) -> None:
-        self._require_connected()
-        await self._write(clock_format(twelve_hour))
+        await self._write(self._require_connected(), clock_format(twelve_hour))
 
     # -- teardown -----------------------------------------------------------
 
     async def close(self) -> None:
         client, self._client = self._client, None
+        notify_task, self._notify_task = self._notify_task, None
+        pending, self._pending_reply = self._pending_reply, None
+        if pending is not None and not pending[1].done():
+            pending[1].set_result(None)
         self._battery_handler = None
         self._settled = False
-        if client is None or not getattr(client, 'is_connected', False):
+        if client is None:
             return
         try:
-            await client.disconnect()
-        except Exception:
-            logger.debug('disconnect raised during close', exc_info=True)
+            if notify_task is not None:
+                try:
+                    # Let bounded startup settle before stopping. Even a
+                    # failed start may have installed the callback in Bleak.
+                    await asyncio.shield(notify_task)
+                except Exception:
+                    pass
+                if client.is_connected:
+                    try:
+                        await asyncio.wait_for(client.stop_notify(CONTROL_NOTIFY),
+                                               self.CLEANUP_GUARD_SECONDS)
+                    except Exception:
+                        logger.debug('stop_notify failed during close')
+        finally:
+            if client.is_connected:
+                try:
+                    await asyncio.wait_for(client.disconnect(), self.CLEANUP_GUARD_SECONDS)
+                except Exception:
+                    logger.debug('disconnect failed during close')
 
     # -- internals -----------------------------------------------------------
 
-    def _require_connected(self) -> None:
+    def _require_connected(self):
         if self._client is None:
             raise SessionError('not connected')
+        return self._client
 
-    async def _write(self, data: bytes) -> None:
-        """Submit one write without response. Never retried after submission."""
+    async def _ensure_notifications(self, client) -> None:
+        if client is not self._client:
+            raise SessionError('session closed')
+        if self._notify_task is None:
+            # Publish the shared task before yielding. Cancelling one waiter
+            # must not cancel startup for the other. Keep a failed task too:
+            # after partial registration, only close may touch the subscription.
+            self._notify_task = asyncio.create_task(self._start_notifications(client))
+            self._notify_task.add_done_callback(self._observe_notify_failure)
+        await asyncio.shield(self._notify_task)
+        if client is not self._client:
+            raise SessionError('session closed')
+
+    @staticmethod
+    def _observe_notify_failure(task: asyncio.Task[None]) -> None:
+        # The task may outlive all its waiters. Reading the exception does
+        # not prevent a later await (including close) from seeing it.
+        if not task.cancelled():
+            task.exception()
+
+    async def _start_notifications(self, client) -> None:
+        def receive(_sender, data: bytearray) -> None:
+            if client is self._client:
+                self._dispatch_notification(bytes(data))
+
         try:
-            await asyncio.wait_for(
-                self._client.write_gatt_char(CONTROL_WRITE, data, response=False),
-                self.WRITE_GUARD_SECONDS)
+            await asyncio.wait_for(client.start_notify(CONTROL_NOTIFY, receive),
+                                   self.NOTIFY_GUARD_SECONDS)
+        except asyncio.TimeoutError:
+            raise SessionError('starting control notifications timed out') from None
+
+    def _dispatch_notification(self, data: bytes) -> None:
+        callback = self._battery_handler
+        if callback is not None:
+            percentage = parse_battery(data)
+            if percentage is not None:
+                try:
+                    callback(percentage)
+                except Exception:
+                    logger.debug('battery callback raised')
+                return
+        if self._pending_reply is not None:
+            decode, future = self._pending_reply
+            if not future.done():
+                value = decode(data)
+                if value is not None:
+                    future.set_result((data, value))
+
+    async def _write(self, client, data: bytes, *, pending_reply: _PendingReply | None = None) -> None:
+        """Submit one write without response. Never retried after submission."""
+        async def submit() -> None:
+            if client is not self._client:
+                raise SessionError('session closed')
+            if pending_reply is not None:
+                # Arm immediately before submission, including for replies
+                # that arrive before the write coroutine returns.
+                self._pending_reply = pending_reply
+            await client.write_gatt_char(CONTROL_WRITE, data, response=False)
+
+        try:
+            await asyncio.wait_for(submit(), self.WRITE_GUARD_SECONDS)
         except asyncio.TimeoutError:
             raise SessionError('control write timed out') from None
 
-    async def _query(self, request: bytes, decode, reply_timeout: float):
+    async def _query(self, request: bytes, decode: Callable[[bytes], _Decoded | None],
+                     reply_timeout: float) -> tuple[bytes, _Decoded]:
         """Subscribe, submit the request once, wait for one matching reply.
 
         Returns (raw_frame, decoded_value). Raises ReplyTimeout when no
         matching reply arrives within reply_timeout; the write is never
         re-sent.
         """
-        self._require_connected()
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future = loop.create_future()
-
-        def receive(_sender, data: bytes) -> None:
-            value = decode(data)
-            if value is not None and not future.done():
-                future.set_result(data)
-
-        # Subscribe strictly before the query write.
-        await self._client.start_notify(CONTROL_NOTIFY, receive)
+        client = self._require_connected()
         try:
-            await self._write(request)
-            raw = await asyncio.wait_for(future, reply_timeout)
+            await asyncio.wait_for(self._query_lock.acquire(), self.QUERY_QUEUE_GUARD_SECONDS)
         except asyncio.TimeoutError:
-            raise ReplyTimeout('no matching reply within the timeout window') from None
-        finally:
-            if self._battery_handler is None:
+            raise SessionError('waiting for the previous query timed out') from None
+        try:
+            await self._ensure_notifications(client)
+            future: asyncio.Future[tuple[bytes, _Decoded] | None] = (
+                asyncio.get_running_loop().create_future())
+            try:
+                await self._write(client, request, pending_reply=(decode, future))
                 try:
-                    await self._client.stop_notify(CONTROL_NOTIFY)
-                except Exception:
-                    logger.debug('stop_notify raised after query', exc_info=True)
-        return raw, decode(raw)
+                    reply = await asyncio.wait_for(future, reply_timeout)
+                except asyncio.TimeoutError:
+                    raise ReplyTimeout('no matching reply within the timeout window') from None
+                if reply is None:
+                    raise SessionError('session closed')
+                return reply
+            finally:
+                self._pending_reply = None
+                future.cancel()
+        finally:
+            self._query_lock.release()
