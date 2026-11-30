@@ -1,0 +1,27 @@
+# HK11 PRO-A BLE control protocol
+
+Tested on firmware **3.07**, project **7678**. For the watch face file format and verified Android installation sequence, see the [watch face specification](../SPECIFICATION.md).
+
+## Verified directly from a PC
+
+Use the data interface, not the separate Call/audio device. Write short commands without response to `6e400002-b5a3-f393-e0a9-e50e24dcca9e` and subscribe to `6e400003-b5a3-f393-e0a9-e50e24dcca9e` for notifications.
+
+| Feature | Request or notification | Observed result |
+|---|---|---|
+| Find Device | `AB 00 03 FF 71 80` | Watch sounded and vibrated |
+| Serial number | `AB 00 03 FF AA 80` | `0xAA` reply matched the serial displayed by Wearfit |
+| Battery | Unsolicited `AB 00 05 FF 91 80 00 <percent>` | Percentage matched the app; a request opcode was not verified |
+| Clock format | `AB 00 04 FF 7C 80 01` for 12-hour, `… 00` for 24-hour | Visible change and restoration confirmed on the watch face |
+| Navigation status | `EA 00 03 00 09 01` | Two sessions returned `EA 00 08 00 09 01 00 01 40 01 81`. Reply fields are not decoded; no route was started |
+
+A successful BLE write is not proof that a setting took effect. The Linux watch face transfer previously received a file acknowledgement, but visible activation was not verified; use the documented Android sender for installation.
+
+## Observed in Wearfit, not verified as PC controls
+
+- **Notification switches:** `AB 00 05 FF 72 80 <app> <enabled>` with `00` off and `01` on. Phone `01`, SMS `03`, WhatsApp `0A`, Gmail `0B`, Facebook `10`, Instagram `12`, Other `21`, Wearfit Pro `22`. The master switch produced no distinct state packet; neither its forwarding behavior nor PC-controlled delivery is verified.
+- **Reminders:** `AB 00 05 FF A0 80 <mask> 10` sets the complete mask. Known bits: sedentary `01`, water `02`, overlook `08`, exercise `10`, medicine `20`, reading `40`, trip `80`. Medicine on → reading on → medicine off → reading off sent `20 → 60 → 40 → 00`. Do not send a one-bit delta or assume a cached mask is current. The timed detail frame `AB 00 08 FF 9E <type> 00 <enabled> <hour> <minute> 80` was observed for the non-repeating case. Types: exercise `00`, medicine `01`, reading `02`, trip `03`. Other observed settings include hourly measurement `0x78`, sedentary `0x75`, water `0x53`, and overlook interval `0x9F` type `02`.
+- **Camera:** entering phone camera mode sent `0x87` then `0x79` with `01`; leaving sent `0x79` then `0x87` with `00`. An inbound `0x79 … 01` was also observed as a watch shutter event. Direction matters. PC-triggered camera operation is unverified.
+- **Weather:** re-enabling sent six logical updates: `EA/7E/01` (city), `AB/7E` and `AB/88` (weather), `EA/7E/02` (hourly weather), `AB/8A` (pressure/UV), and `AB/E4` (altitude/pressure). Watch presentation and PC replay are unverified. °F/°C selection is a full `AB/74` profile write, not a standalone toggle. Do not replay stale profile fields.
+- **Wallet and navigation guidance:** opening either screen alone produced no attributable BLE write. No payment QR was bound, and no start/stop or route-guidance command was verified.
+
+The [Linux tools](../linux-senders/README.md) include offline byte-level tests. Fixtures are sanitized; the repository does not include phone captures, notifications, account data, personal identifiers, or decompiled app code.
