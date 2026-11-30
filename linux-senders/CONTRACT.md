@@ -95,8 +95,7 @@ hk11ctl --address ADDR notify TEXT [--title PC] [--slot 0x21]
 
 - `notify` pushes one notification and prints `submitted (N writes)`, plus
   `, truncated M characters` when the text exceeded the watch's 200-character
-  display limit. The colon in `TEXT` splits title from body on the watch, and
-  `--slot` picks the app id (`0x03` SMS, `0x0A` WhatsApp, `0x21` Other).
+  display limit measured with ASCII. The sender joins `--title` and `TEXT` with a colon. The watch splits at the first colon. `--slot` sets the wire slot (`0x03` SMS, `0x0A` WhatsApp, `0x21` Other).
 
 - `battery` listens up to `--timeout` (default 70s) for an unsolicited AB/91;
   prints `Battery: N%`.
@@ -126,6 +125,7 @@ hk11ctl --address ADDR notify TEXT [--title PC] [--slot 0x21]
 
 - Run `python linux-senders/hk11_gui.py` with the optional GUI dependencies.
   `--demo` uses the fake transport.
+- The dashboard sends a manual notification titled PC through the shared session.
 - The GUI serializes actions, monitors connection loss, and closes the shared
   session on disconnect or window close.
 - `send_barrage(data, text, progress)` uses the existing session and matches

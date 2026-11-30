@@ -14,8 +14,8 @@ Temporarily disconnect Wearfit Pro, then click **Scan** and select the watch, or
 
 | Tool | What it does | Verification |
 | --- | --- | --- |
-| Desktop GUI | Shows passive battery updates and serial information, queries navigation status, triggers Find Device, and sets 12/24-hour clock format. Also previews and exports faces and sends scrolling text. | A live GUI connection was confirmed. The desktop scrolling-text transfer passed offline checks, and the standalone Linux sender displayed short ASCII and accented messages on the watch. |
-| Terminal UI and CLI | Expose the core battery, serial, navigation status, Find Device, and clock-format functions. | The TUI passed a live smoke test. Standalone CLI battery worked on hardware, with intermittent discovery or GATT failures in later CLI sessions. |
+| Desktop GUI | Shows passive battery updates and serial information, queries navigation status, triggers Find Device, and sets 12/24-hour clock format. Also previews and exports faces, sends scrolling text, and pushes manual notifications. | A live GUI connection, on-watch scrolling text, and direct notification display were confirmed. |
+| Terminal UI and CLI | Expose the core battery, serial, navigation status, Find Device, and clock-format functions. | The TUI passed a live smoke test. The CLI also offers manual notification push. CLI battery worked on hardware, with intermittent discovery or GATT failures in later CLI sessions. |
 | Android face installer | Sends a compatible `.bin` to the watch over BLE. | Northline and Ember visibly activated. Northline was observed updating live time. The desktop GUI exports files for this installer. |
 
 See the [Linux tools guide](linux-senders/README.md) for terminal commands, dependencies, and troubleshooting. The [BLE protocol notes](docs/ble-protocol.md) distinguish PC-verified behavior from Wearfit captures. Navigation status returns undecoded fields. Actual route guidance and PC watch-face activation remain unverified.

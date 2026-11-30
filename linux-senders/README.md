@@ -17,7 +17,7 @@ uv sync                                    # installs bleak + textual into .venv
 uv run python linux-senders/hk11_tui.py            # interactive TUI
 uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS serial
 uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS battery
-uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS notify 'Build:linux OK'
+uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS notify --title Build 'linux OK'
 ```
 
 The serial is redacted unless `--raw`; `navigation-status` shows raw,
@@ -46,8 +46,7 @@ Use Python 3.12 or 3.13 for the GUI. The first command uses an offline fake
 watch. For a live session, temporarily disconnect Wearfit, then scan or
 supply the watch's BLE address with `--address WATCH_ADDRESS`. Close the
 GUI or click Disconnect before reconnecting Wearfit. The user confirmed a
-live GUI connection on the tested watch. The GUI scrolling-text transfer
-has been exercised offline and still awaits a live watch-display check.
+live GUI connection on the tested watch. A short scrolling message was confirmed on the physical display. The dashboard also lets you send a manual notification titled **PC**. Both GUI and CLI senders trim bodies locally at 200 characters and report the count trimmed. The watch limit was measured with ASCII.
 
 ## Standalone probes
 
@@ -59,9 +58,9 @@ uv run --no-project --with bleak python linux-senders/probe_navigation.py WATCH_
 python3 linux-senders/probe_notification.py --dry-run --send-text 'Title:body'
 ```
 
-The battery reader waits up to 70 seconds for the watch's periodic notification; it does not send a battery request. The navigation probe sends a status query, prints the raw reply, and does not start a route. `probe_notification.py` is read-only until told otherwise: with no flags it only prints inbound frames, `--toggle` writes one per-app switch (restore it), and `--send-text` writes one message body. See [the notification path](../analysis/notification-path.md) for what the app does and which parts are still unverified.
+The battery reader waits up to 70 seconds for the watch's periodic notification; it does not send a battery request. The navigation probe sends a status query, prints the raw reply, and does not start a route. `probe_notification.py` is read-only until told otherwise: with no flags it only prints inbound frames, `--toggle` writes one per-app switch (restore it), and `--send-text` writes one message body. See the [BLE protocol notes](../docs/ble-protocol.md) for notification delivery and verification details.
 
-`hk11_protocol.py` encodes documented frames without opening Bluetooth. Reminder and notification encoders are based on Wearfit captures; they are not verified PC setting controls. Run the offline fixtures without Bluetooth or third-party dependencies:
+`hk11_protocol.py` encodes documented frames without opening Bluetooth. The notification content encoder has been verified by on-watch display. The separate slot-switch frames have no known state readback. Run the offline fixtures without Bluetooth or third-party dependencies:
 
 ```sh
 python3 -m unittest discover -s linux-senders -v
