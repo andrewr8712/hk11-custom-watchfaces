@@ -1,5 +1,6 @@
 /build/
 /.venv/
+/.venv-tui/
 __pycache__/
 *.py[cod]
 *.apk
