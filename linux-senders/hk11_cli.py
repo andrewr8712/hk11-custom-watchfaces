@@ -121,24 +121,33 @@ async def run(args, session_module: str) -> int:
 def build_parser() -> 'argparse.ArgumentParser':
     parser = argparse.ArgumentParser(
         prog='hk11ctl', description='HK11 PRO-A control CLI')
-    parser.add_argument('--address', help='device MAC address (required except scan)')
-    parser.add_argument('--timeout', type=float, default=REPLY_DEFAULT_TIMEOUT,
+    # Global options may be given before or after the subcommand: the parent
+    # parser uses SUPPRESS defaults so subparser parsing never clobbers values
+    # already set at the top level.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument('--address', default=argparse.SUPPRESS,
+                        help='device MAC address (required except scan)')
+    common.add_argument('--raw', action='store_true', default=argparse.SUPPRESS,
+                        help='print the full serial instead of a redacted form')
+    common.add_argument('--timeout', type=float, default=argparse.SUPPRESS,
                         help='reply timeout in seconds (battery default 70)')
+    parser.add_argument('--address', help=argparse.SUPPRESS)
+    parser.add_argument('--raw', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--timeout', type=float, default=REPLY_DEFAULT_TIMEOUT,
+                        help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('scan', help='scan for HK11 PRO advertising devices')
-    p_battery = sub.add_parser('battery', help='listen for the unsolicited battery frame')
-    p_battery.add_argument('--timeout', type=float, default=BATTERY_DEFAULT_TIMEOUT,
-                           help='seconds to listen (default 70)')
-    p_serial = sub.add_parser('serial', help='read the device serial number')
-    p_serial.add_argument('--raw', action='store_true',
-                          help='print the full serial instead of a redacted form')
-    p_serial.add_argument('--timeout', type=float, default=REPLY_DEFAULT_TIMEOUT,
-                          help='reply timeout in seconds')
-    p_nav = sub.add_parser('navigation-status', help='query navigation status (undecoded)')
-    p_nav.add_argument('--timeout', type=float, default=REPLY_DEFAULT_TIMEOUT,
-                       help='reply timeout in seconds')
-    sub.add_parser('find', help='make the watch sound/vibrate (fire and forget)')
-    p_clock = sub.add_parser('clock-format', help='set 12- or 24-hour clock format')
+    sub.add_parser('scan', parents=[common], help='scan for HK11 PRO advertising devices')
+    p_battery = sub.add_parser('battery', parents=[common],
+                               help='listen for the unsolicited battery frame')
+    p_battery.set_defaults(timeout=BATTERY_DEFAULT_TIMEOUT)
+    p_serial = sub.add_parser('serial', parents=[common],
+                              help='read the device serial number')
+    p_nav = sub.add_parser('navigation-status', parents=[common],
+                           help='query navigation status (undecoded)')
+    sub.add_parser('find', parents=[common],
+                   help='make the watch sound/vibrate (fire and forget)')
+    p_clock = sub.add_parser('clock-format', parents=[common],
+                             help='set 12- or 24-hour clock format')
     p_clock.add_argument('choice', choices=('12', '24'))
     return parser
 
