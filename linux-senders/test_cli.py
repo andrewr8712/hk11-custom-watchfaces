@@ -2,9 +2,13 @@ import os
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
-from hk11_cli import EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, main, redact_serial
+from hk11_cli import EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, build_parser, main, redact_serial
 from hk11_protocol import READ_SERIAL, parse_serial
 
 
@@ -56,6 +60,18 @@ class ArgumentParsingTest(unittest.TestCase):
         parser = __import__('hk11_cli').build_parser()
         args = parser.parse_args(['--address', 'X', 'battery'])
         self.assertEqual(args.timeout, 70.0)
+
+    def test_battery_accepts_explicit_timeout_on_either_side(self):
+        parser = build_parser()
+        self.assertEqual(parser.parse_args(['--timeout', '1.5', 'battery']).timeout, 1.5)
+        self.assertEqual(parser.parse_args(['battery', '--timeout', '1.5']).timeout, 1.5)
+        args = parser.parse_args(['--timeout', '2', 'battery', '--timeout', '3'])
+        self.assertEqual(args.timeout, 3.0)
+
+    def test_invalid_timeouts_fail_before_opening_transport(self):
+        for value in ('0', '-1', 'nan', 'inf'):
+            with self.subTest(value=value), redirect_stderr(StringIO()):
+                self.assertEqual(main(['scan', '--timeout', value]), EXIT_USAGE)
 
     def test_address_required_for_addressed_commands(self):
         self.assertEqual(main(['serial']), EXIT_USAGE)
@@ -127,6 +143,22 @@ class CliSubprocessTest(unittest.TestCase):
 
 class CliErrorPathsTest(unittest.TestCase):
     """Exit code mapping without a transport: bad session module -> 5."""
+
+    def test_discovery_errors_are_reported_without_backend_details(self):
+        address = '00:11:22:33:44:55'
+        failure = RuntimeError(f'discovery failed for {address}')
+        scanner = SimpleNamespace(
+            discover=AsyncMock(side_effect=failure),
+            find_device_by_address=AsyncMock(side_effect=failure),
+        )
+        backend = SimpleNamespace(BleakScanner=scanner)
+        for argv in (['scan'], ['serial', '--address', address]):
+            with self.subTest(command=argv[0]), redirect_stderr(StringIO()) as err:
+                with patch.dict(os.environ, HK11_SESSION_MODULE='hk11_transport'):
+                    with patch('hk11_transport._load_bleak', return_value=backend):
+                        self.assertEqual(main(argv), EXIT_UNEXPECTED)
+                self.assertIn(f'{argv[0]} failed', err.getvalue())
+                self.assertNotIn(address, err.getvalue())
 
     def test_missing_session_module_is_unexpected(self):
         import contextlib, io

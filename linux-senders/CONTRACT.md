@@ -1,6 +1,7 @@
-# hk11ctl / hk11tui implementation contract
+# HK11 Linux controller implementation contract
 
-Feature branch: `feat/hk11-tui-candidate`. Everything lives in `linux-senders/`.
+The Linux front ends live in `linux-senders/`. The desktop GUI reuses the
+watch-face codec and packetizer in the repository root.
 Existing `hk11_protocol.py`, `read_battery.py`, `probe_navigation.py`,
 `test_hk11_protocol.py`, `README.md` must remain unchanged except where a task
 explicitly says to extend them.
@@ -14,6 +15,8 @@ explicitly says to extend them.
 | `hk11_fake_transport.py` | no | in-memory stub implementing the same interface |
 | `hk11_cli.py` | no | argparse CLI (`hk11ctl`); imports session interface + codecs |
 | `hk11_tui.py` | no (Textual only) | Textual app (`hk11tui`); imports session interface + codecs |
+| `hk11_gui.py` | no (Qt and qasync) | Desktop app, local watch-face preview/export, scrolling-text UI |
+| `hk11_barrage.py` | no | Scrolling-text codec and file transfer on an existing Bleak client |
 
 Bleak is imported lazily inside `hk11_transport.py` functions so the module can
 be imported without bleak installed.
@@ -88,7 +91,8 @@ hk11ctl --address ADDR clock-format {12,24}
   characteristic · 4 no reply in timeout · 5 unexpected/error.
 - The session class is selected via env var `HK11_SESSION_MODULE` (default
   `hk11_transport`) so subprocess tests can inject `hk11_fake_transport`.
-- Also works when invoked as `python linux-senders/hk11ctl.py …`.
+- Invoke as `python linux-senders/hk11_cli.py …`.
+- `--timeout` accepts a positive finite number before or after the command. Unexpected backend failures return 5 with a diagnostic that omits backend exception text.
 
 ## TUI (`hk11tui`)
 
@@ -102,6 +106,18 @@ hk11ctl --address ADDR clock-format {12,24}
 - `q` disconnects cleanly and quits; session injected via constructor
   (`Hk11Tui(session_factory=...)`) for tests.
 
+## Desktop GUI
+
+- Run `python linux-senders/hk11_gui.py` with the optional GUI dependencies.
+  `--demo` uses the fake transport.
+- The GUI serializes actions, monitors connection loss, and closes the shared
+  session on disconnect or window close.
+- `send_barrage(data, text, progress)` uses the existing session and matches
+  file acknowledgements. It attempts to restore normal speed and stop file
+  notifications on success or failure. Visible scrolling is checked on the watch.
+- The digital watch-face workflow is local preview and export for the Android
+  installer. There is no desktop installation action.
+
 ## Tests
 
 - Extend `test_hk11_protocol.py` only for new pure-codec parsing
@@ -109,7 +125,7 @@ hk11ctl --address ADDR clock-format {12,24}
 - `test_fake_transport.py`: session behaviour against the fake transport
   (scan filter, settle path, subscribe-before-write ordering, timeout errors,
   no-retry-after-submit).
-- `test_cli.py`: subprocess tests running `hk11ctl.py` with
+- `test_cli.py`: subprocess tests running `hk11_cli.py` with
   `HK11_SESSION_MODULE=hk11_fake_transport`; assert exit codes, redaction, JSON-free output.
 - `test_tui.py`: Textual `App.run_test` with `FakeHk11Session`; click actions,
   assert session calls and widget updates.

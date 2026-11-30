@@ -1,4 +1,4 @@
-# Linux BLE probes
+# Linux controller and BLE probes
 
 Tested on Linux/BlueZ with an HK11 PRO-A (firmware 3.07, project 7678). Use Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and a powered Bluetooth adapter. Find the watch's BLE address with `bluetoothctl scan le`, then stop scanning. Use the device advertising as **HK11 PRO-A**, not the audio entry with **Call** in its name.
 
@@ -22,8 +22,33 @@ uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS battery
 The serial is redacted unless `--raw`; `navigation-status` shows raw,
 undecoded reply fields and never starts guidance; `clock-format` reports
 "submitted" only — verify the result on the watch face. Exit codes 0–5 are
-listed in `CONTRACT.md`. These tools are pending the authorized hardware
-smoke test; the older probes below remain the verified baseline.
+listed in `CONTRACT.md`.
+
+## Desktop GUI (candidate)
+
+The GUI shares the CLI/TUI Bluetooth session on Linux. It supports scanning
+and manual connection, passive battery reports, serial read and reveal,
+navigation-status queries, Find Device, explicit 12/24-hour clock changes,
+and session logs. The dashboard artwork illustrates the example Ember face.
+The **Watch Faces** page previews a local digital face at 10:08 and exports
+a `.bin` for the existing Android installer. **Scrolling Text** previews a
+single-line message and sends it to the connected watch, with block progress.
+Scrolling text requires Noto Sans at
+`/usr/share/fonts/noto/NotoSans-Regular.ttf`. Start with a short message.
+
+```sh
+uv run --extra gui --python 3.12 python linux-senders/hk11_gui.py --demo
+uv run --extra gui --python 3.12 python linux-senders/hk11_gui.py
+```
+
+Use Python 3.12 or 3.13 for the GUI. The first command uses an offline fake
+watch. For a live session, temporarily disconnect Wearfit, then scan or
+supply the watch's BLE address with `--address WATCH_ADDRESS`. Close the
+GUI or click Disconnect before reconnecting Wearfit. The user confirmed a
+live GUI connection on the tested watch. The GUI scrolling-text transfer
+has been exercised offline and still awaits a live watch-display check.
+
+## Standalone probes
 
 From the repository root, replace `WATCH_ADDRESS` with your watch's address:
 

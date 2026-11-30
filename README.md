@@ -1,9 +1,9 @@
 # HK11 PRO-A watch faces and Bluetooth protocol
 
-This project documents the custom watch face format and Bluetooth Low Energy (BLE) protocol of the **HK11 PRO-A**, tested on firmware **3.07**, project **7678**. It includes an Android watch face installer, Linux command-line probes, and protocol notes that distinguish direct PC tests from commands only observed in Wearfit Pro. Other watches sold under similar names may behave differently.
+This project documents the custom watch face format and Bluetooth Low Energy (BLE) protocol of the **HK11 PRO-A**, tested on firmware **3.07**, project **7678**. It includes an Android watch face installer, a Linux desktop controller, terminal tools, and protocol notes that distinguish direct PC tests from commands observed in Wearfit Pro. Other watches sold under similar names may behave differently.
 
 - **Make or install a watch face:** follow the Android guide below or read the [WF format and transfer specification](SPECIFICATION.md). Northline and Ember both installed on the watch; Northline was observed updating live time. Ember is included as a fixture.
-- **Read from the watch on Linux:** try the [battery and navigation-status tools](linux-senders/README.md). These are command-line tools, not a Wearfit replacement.
+- **Connect from Linux:** start the [desktop GUI, interactive TUI, or CLI](linux-senders/README.md). See the hardware coverage notes before sending commands.
 - **Implement another feature:** check the [BLE protocol and coverage notes](docs/ble-protocol.md) before replaying a frame. A captured write is not proof that a PC can reproduce its effect.
 
 ## Start with the example

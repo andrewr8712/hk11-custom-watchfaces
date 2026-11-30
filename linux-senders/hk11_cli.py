@@ -6,6 +6,7 @@ transport. The session interface is defined in CONTRACT.md.
 import argparse
 import asyncio
 import importlib
+import math
 import os
 import sys
 
@@ -39,19 +40,15 @@ async def run(args, session_module: str) -> int:
     session_cls = module.FakeHk11Session if session_module.endswith('fake_transport') \
         else module.Hk11Session
 
-    if args.command == 'scan':
-        session = session_cls()
-        try:
-            devices = await session.scan(timeout=args.timeout)
-        finally:
-            await session.close()
-        for device in devices:
-            print(device.address if getattr(device, 'name', None) is None
-                  else f'{device.name} {device.address}')
-        return EXIT_OK
-
     session = session_cls()
     try:
+        if args.command == 'scan':
+            devices = await session.scan(timeout=args.timeout)
+            for device in devices:
+                print(device.address if device.name is None
+                      else f'{device.name} {device.address}')
+            return EXIT_OK
+
         try:
             await session.connect(args.address)
         except module.DeviceNotFound:
@@ -118,8 +115,27 @@ async def run(args, session_module: str) -> int:
         await session.close()
 
 
-def build_parser() -> 'argparse.ArgumentParser':
-    parser = argparse.ArgumentParser(
+def positive_timeout(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError('timeout must be a positive finite number') from None
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError('timeout must be a positive finite number')
+    return seconds
+
+
+class CommandParser(argparse.ArgumentParser):
+    def parse_args(self, args=None, namespace=None):
+        parsed = super().parse_args(args, namespace)
+        if not hasattr(parsed, 'timeout'):
+            parsed.timeout = (BATTERY_DEFAULT_TIMEOUT if parsed.command == 'battery'
+                              else REPLY_DEFAULT_TIMEOUT)
+        return parsed
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = CommandParser(
         prog='hk11ctl', description='HK11 PRO-A control CLI')
     # Global options may be given before or after the subcommand: the parent
     # parser uses SUPPRESS defaults so subparser parsing never clobbers values
@@ -129,17 +145,16 @@ def build_parser() -> 'argparse.ArgumentParser':
                         help='device MAC address (required except scan)')
     common.add_argument('--raw', action='store_true', default=argparse.SUPPRESS,
                         help='print the full serial instead of a redacted form')
-    common.add_argument('--timeout', type=float, default=argparse.SUPPRESS,
+    common.add_argument('--timeout', type=positive_timeout, default=argparse.SUPPRESS,
                         help='reply timeout in seconds (battery default 70)')
     parser.add_argument('--address', help=argparse.SUPPRESS)
     parser.add_argument('--raw', action='store_true', help=argparse.SUPPRESS)
-    parser.add_argument('--timeout', type=float, default=REPLY_DEFAULT_TIMEOUT,
+    parser.add_argument('--timeout', type=positive_timeout, default=argparse.SUPPRESS,
                         help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('scan', parents=[common], help='scan for HK11 PRO advertising devices')
-    p_battery = sub.add_parser('battery', parents=[common],
-                               help='listen for the unsolicited battery frame')
-    p_battery.set_defaults(timeout=BATTERY_DEFAULT_TIMEOUT)
+    sub.add_parser('battery', parents=[common],
+                   help='listen for the unsolicited battery frame')
     p_serial = sub.add_parser('serial', parents=[common],
                               help='read the device serial number')
     p_nav = sub.add_parser('navigation-status', parents=[common],
@@ -174,6 +189,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(run(args, session_module))
     except KeyboardInterrupt:
         print('interrupted', file=sys.stderr)
+        return EXIT_UNEXPECTED
+    except Exception as exc:
+        # Backend error messages can contain Bluetooth addresses.
+        print(f'error: {args.command} failed ({type(exc).__name__})', file=sys.stderr)
         return EXIT_UNEXPECTED
 
 

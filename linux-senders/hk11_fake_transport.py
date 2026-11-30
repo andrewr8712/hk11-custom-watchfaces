@@ -101,6 +101,19 @@ class FakeHk11Session:
 
     # -- interface -----------------------------------------------------------
 
+    @property
+    def is_connected(self) -> bool:
+        return self.connected
+
+    async def send_barrage(self, data: bytes, text: str, progress) -> None:
+        self._require_connected()
+        self._maybe_raise('send_barrage')
+        self.calls.append(('send_barrage', len(data)))
+        block_count = (len(data) + 4095) // 4096
+        for index in range(block_count):
+            await self._sleep(self.reply_delay)
+            progress(index + 1, block_count)
+
     async def scan(self, timeout: float = 8.0) -> list[DeviceInfo]:
         self._maybe_raise('scan')
         self.calls.append(('scan',))

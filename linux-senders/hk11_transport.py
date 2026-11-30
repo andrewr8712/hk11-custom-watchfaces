@@ -120,6 +120,10 @@ class Hk11Session:
         self._pending_reply: _PendingReply | None = None
         self._settled = False
 
+    @property
+    def is_connected(self) -> bool:
+        return self._client is not None and self._client.is_connected
+
     # -- discovery ---------------------------------------------------------
 
     async def scan(self, timeout: float = 8.0) -> list[DeviceInfo]:
@@ -193,6 +197,13 @@ class Hk11Session:
 
     async def clock_format(self, twelve_hour: bool) -> None:
         await self._write(self._require_connected(), clock_format(twelve_hour))
+
+    async def send_barrage(self, data: bytes, text: str, progress) -> None:
+        from hk11_barrage import transfer
+
+        client = self._require_connected()
+        await self._ensure_notifications(client)
+        await transfer(client, data, text, progress)
 
     # -- teardown -----------------------------------------------------------
 

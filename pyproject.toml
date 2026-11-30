@@ -8,6 +8,13 @@ dependencies = [
     "textual>=0.80",
 ]
 
+[project.optional-dependencies]
+gui = [
+    "pillow>=10.1",
+    "pyside6-essentials>=6.8",
+    "qasync>=0.28 ; python_full_version < '3.14'",
+]
+
 # Dependency environment only: the modules use flat imports and are run as
 # scripts (python linux-senders/hk11_tui.py), not installed as a package.
 [tool.uv]
