@@ -4,6 +4,24 @@ Tested on Linux/BlueZ with an HK11 PRO-A (firmware 3.07, project 7678). Use Pyth
 
 Temporarily disconnect Wearfit Pro before connecting from Linux. Do not unpair the watch. On the tested unit, waiting about ten seconds before scanning helped when BlueZ connected but did not expose the control characteristic. Reconnect Wearfit after the probe exits.
 
+## Unified CLI and TUI (candidate, untested on hardware)
+
+`hk11_cli.py` and `hk11_tui.py` share `hk11_transport.py`. From the repository
+root, after disconnecting Wearfit Pro:
+
+```sh
+uv sync                                    # installs bleak + textual into .venv
+uv run python linux-senders/hk11_tui.py            # interactive TUI
+uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS serial
+uv run python linux-senders/hk11_cli.py --address WATCH_ADDRESS battery
+```
+
+The serial is redacted unless `--raw`; `navigation-status` shows raw,
+undecoded reply fields and never starts guidance; `clock-format` reports
+"submitted" only — verify the result on the watch face. Exit codes 0–5 are
+listed in `CONTRACT.md`. These tools are pending the authorized hardware
+smoke test; the older probes below remain the verified baseline.
+
 From the repository root, replace `WATCH_ADDRESS` with your watch's address:
 
 ```sh

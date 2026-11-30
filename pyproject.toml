@@ -1,0 +1,14 @@
+[project]
+name = "hk11-sender"
+version = "0.1.0"
+description = "HK11 PRO-A Linux BLE CLI and TUI (battery, serial, navigation status, find, clock format)"
+requires-python = ">=3.10"
+dependencies = [
+    "bleak>=0.22",
+    "textual>=0.80",
+]
+
+# Dependency environment only: the modules use flat imports and are run as
+# scripts (python linux-senders/hk11_tui.py), not installed as a package.
+[tool.uv]
+package = false
