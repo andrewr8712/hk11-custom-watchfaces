@@ -76,6 +76,22 @@ class TestHk11Tui(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.query_one('#address-input', Input).value,
                              'AA:BB:CC:DD:EE:FF')
 
+    async def test_scan_pick_connect_uses_device_address(self):
+        """Regression: connect after scanning picks the scanned address
+        (RadioButton.label is a Content object in Textual >= 8)."""
+        app, session = self._make_app()
+        app._prefill_address = ''
+        async with app.run_test() as pilot:
+            await pilot.click('#scan-btn')
+            await pilot.pause()
+            from textual.widgets import RadioButton
+            await pilot.click(RadioButton)
+            await pilot.pause()
+            await pilot.click('#connect-btn')
+            await pilot.pause()
+            self.assertEqual(session.connect_calls,
+                             ['AA:BB:CC:DD:EE:FF'])
+
     async def test_find_button_calls_session(self):
         app, session = self._make_app()
         async with app.run_test() as pilot:

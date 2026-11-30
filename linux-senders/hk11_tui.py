@@ -46,6 +46,7 @@ class Hk11Tui(App):
         self.session = None
         self._battery_task = None
         self._serial_full = None
+        self._scan_devices = []
         self._serial_mode = SERIAL_REDACT
         self._last_battery = None
 
@@ -138,6 +139,7 @@ class Hk11Tui(App):
     def _show_scan(self, devices) -> None:
         radio_set = self.query_one('#scan-results', RadioSet)
         radio_set.remove_children()
+        self._scan_devices = list(devices)
         if not devices:
             self.log_line('Scan finished: no matching devices.')
             return
@@ -149,9 +151,14 @@ class Hk11Tui(App):
         self._ensure_session()
         address = self.query_one('#address-input', Input).value.strip()
         if not address:
-            picked = self.query_one('#scan-results', RadioSet).pressed_button
-            if picked:
-                address = picked.label.rsplit('(', 1)[-1].rstrip(')')
+            radio_set = self.query_one('#scan-results', RadioSet)
+            picked = radio_set.pressed_button
+            if picked is not None:
+                # RadioButton.label is a Content object in Textual >= 8; use
+                # the scan result list instead of parsing the rendered label.
+                index = list(radio_set.children).index(picked)
+                if 0 <= index < len(self._scan_devices):
+                    address = self._scan_devices[index].address
         if not address:
             self.query_one('#connect-status', Label).update('Enter an address or scan and pick one.')
             return
