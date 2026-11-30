@@ -73,19 +73,19 @@ NOTIFICATION_HEADER = 8              # AB len16 FF 72 80 <slot> <type>
 FIRST_CHUNK = 20 - NOTIFICATION_HEADER   # 12 payload bytes in write 1
 BLOCK_CHUNK = 19                     # 19 payload bytes after a sequence byte
 WRITE_SIZE = 20
-# The watch clips the message text here and still accepts every write, so a
-# sender cannot tell from the protocol that its tail was dropped. Measured on
-# hardware: 204 characters in, the first 200 displayed and "ell!" was lost.
-NOTIFICATION_TEXT_LIMIT = 200
+# The observed display boundary is 200 UTF-8 bytes in the body.
+NOTIFICATION_TEXT_BYTE_LIMIT = 200
 
 
 def truncate_notification(text: str) -> tuple[str, int]:
-    """Trim to the watch's text limit; returns (text, dropped_characters)."""
+    """Trim to whole UTF-8 code points; return text and the count dropped."""
     if not isinstance(text, str):
         raise TypeError('expected str')
-    if len(text) <= NOTIFICATION_TEXT_LIMIT:
+    encoded = text.encode('utf-8')
+    if len(encoded) <= NOTIFICATION_TEXT_BYTE_LIMIT:
         return text, 0
-    return text[:NOTIFICATION_TEXT_LIMIT], len(text) - NOTIFICATION_TEXT_LIMIT
+    trimmed = encoded[:NOTIFICATION_TEXT_BYTE_LIMIT].decode('utf-8', errors='ignore')
+    return trimmed, len(text) - len(trimmed)
 
 
 def notification_content(slot: int, body: str) -> list[bytes]:

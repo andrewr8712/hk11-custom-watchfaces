@@ -13,7 +13,7 @@ from PySide6.QtGui import QCloseEvent, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QScrollArea,
-    QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QSizePolicy, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 from qasync import QEventLoop
 from PIL import Image
@@ -26,6 +26,7 @@ sys.path.append(str(PROJECT_ROOT))
 
 from hk11_barrage import encode_tiled, render
 from hk11_dial import build as build_face
+from hk11_face_editor import FaceEditor
 
 STYLE = """
 QWidget { background: #1b252c; color: #e8f1f4; font-size: 14px; }
@@ -284,6 +285,15 @@ class Hk11Window(QMainWindow):
         layout.addWidget(self.logs, 1)
 
     def build_watch_faces(self, layout, _address):
+        tabs = QTabWidget()
+        layout.addWidget(tabs)
+        self.face_editor = FaceEditor(PROJECT_ROOT, self.preview_image)
+        tabs.addTab(self.face_editor, 'Face studio')
+        digital = QWidget()
+        self.build_digital_face(QVBoxLayout(digital))
+        tabs.addTab(digital, 'Quick digital builder')
+
+    def build_digital_face(self, layout):
         panel, fields = card()
         layout.addWidget(panel)
         fields.addWidget(label('Digital face builder', 'cardTitle'))
@@ -612,7 +622,7 @@ class Hk11Window(QMainWindow):
         except Exception:
             message = 'Notification could not be sent. Check the connection.'
         else:
-            note = (f', cut {result.truncated} characters at the 200-character limit'
+            note = (f', cut {result.truncated} characters to fit the 200-byte body limit'
                     if result.truncated else '')
             message = f'Submitted ({result.writes} writes{note}). Check the watch.'
             self.notify_text.clear()
@@ -642,6 +652,8 @@ class Hk11Window(QMainWindow):
             return
         event.ignore()
         if not self.closing:
+            if not self.face_editor.confirm_discard():
+                return
             self.closing = True
             self.connection_monitor.stop()
             self.sync_controls()

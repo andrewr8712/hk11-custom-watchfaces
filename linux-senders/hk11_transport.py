@@ -212,9 +212,9 @@ class Hk11Session:
         """Push one notification body; reports writes sent and characters dropped.
 
         The watch splits on the first colon it is given, so the body is sent as
-        `title:text` the way Wearfit does. Text beyond the watch's 200-character
-        display limit is trimmed here, because the watch accepts it and clips it
-        silently. Frames are written in order with a short gap and never re-sent.
+        `title:text` the way Wearfit does. The body is trimmed to the observed
+        200-byte UTF-8 limit at a character boundary. Frames are written in
+        order with a short gap and never re-sent.
         """
         client = self._require_connected()
         body, dropped = truncate_notification(text)

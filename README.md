@@ -20,6 +20,10 @@ Temporarily disconnect Wearfit Pro, then click **Scan** and select the watch, or
 
 See the [Linux tools guide](linux-senders/README.md) for terminal commands, dependencies, and troubleshooting. The [BLE protocol notes](docs/ble-protocol.md) distinguish PC-verified behavior from Wearfit captures. Navigation status returns undecoded fields. Actual route guidance and PC watch-face activation remain unverified.
 
+The [Weather replay notes](docs/ble-protocol.md#weather) document separate
+PC writes for the current temperature and daily highs/lows. Weather sending
+is currently a protocol experiment.
+
 ## Install a watch face with Android
 
 The reference sender runs on an Android phone. A computer runs ADB over USB or Wi-Fi. The phone sends the file to the watch over BLE. The sender requires Android 13 or newer and was tested on Android 17. You need a phone already connected to the watch, the watch’s BLE address, and a computer with ADB, Python 3, JDK 21, Android SDK Platform 35, Android Build Tools 36.0.0, and the `zip` command. [Android’s ADB setup guide](https://developer.android.com/tools/adb)
@@ -43,7 +47,9 @@ If the helper cannot discover the file service, verify the BLE address and recon
 
 ## Design a face
 
-The desktop GUI's **Watch Faces** page previews and exports the minimal digital layout. Supply a **320 × 385** RGBA PNG for the background and a **41 × 550** RGBA PNG containing ten **41 × 55** digit glyphs stacked from top to bottom in order **0–9**. Keep the area around the clock clear and draw the colon into the background. The watch fills in the current hours and minutes from the digit strip. The command-line builder uses the same format:
+The desktop GUI's **Watch Faces** page has a quick digital builder and a studio for opening, inspecting, and editing WF files. Select from [43 templates](examples/watchfaces/README.md), including analog and digital designs, two imported packs, and diagnostics for battery, animation, weather, and Stopwatch shortcuts. The studio previews sample values, edits component positions and parameters, and exports a WF file or the Android installer's `transfer.dat`. Follow the Android build steps below to use that resource, omitting the packetizer step if the studio already exported it to `build/assets/transfer.dat`.
+
+For the quick digital builder, supply a **320 × 385** RGBA PNG for the background and a **41 × 550** RGBA PNG containing ten **41 × 55** digit glyphs stacked from top to bottom in order **0–9**. Keep the area around the clock clear and draw the colon into the background. The watch fills in the current hours and minutes from the digit strip. The command-line builder uses the same format:
 
 ```sh
 python3 -m venv .venv

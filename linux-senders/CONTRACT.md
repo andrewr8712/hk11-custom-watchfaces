@@ -16,6 +16,7 @@ explicitly says to extend them.
 | `hk11_cli.py` | no | argparse CLI (`hk11ctl`); imports session interface + codecs |
 | `hk11_tui.py` | no (Textual only) | Textual app (`hk11tui`); imports session interface + codecs |
 | `hk11_gui.py` | no (Qt and qasync) | Desktop app, local watch-face preview/export, scrolling-text UI |
+| `hk11_face_editor.py`, `hk11_face_studio.py` | no | Qt template editor and offline WF model |
 | `hk11_barrage.py` | no | Scrolling-text codec and file transfer on an existing Bleak client |
 
 Bleak is imported lazily inside `hk11_transport.py` functions so the module can
@@ -42,7 +43,7 @@ class NavigationReply:
 @dataclass(frozen=True)
 class NotificationSend:
     writes: int           # 20-byte writes submitted
-    truncated: int = 0    # characters trimmed at the 200-character watch limit
+    truncated: int = 0    # characters trimmed to fit the 200-byte body limit
 
 class Hk11Session:        # abstract; both hk11_transport.Hk11Session (Bleak) and
                           # hk11_fake_transport.FakeHk11Session implement this
@@ -70,7 +71,7 @@ class Hk11Session:        # abstract; both hk11_transport.Hk11Session (Bleak) an
         # writes AB <len16> FF 72 80 <slot> 02 "<title>:<text>" as 20-byte
         # writes (8-byte header + 12 bytes, then 19-byte blocks each behind an
         # ascending sequence byte), 60 ms apart, never re-sent;
-        # text is trimmed to 200 characters because the watch clips silently there
+        # body is trimmed to 200 UTF-8 bytes without splitting a code point
     async def close(self) -> None
         # idempotent; stops notifications, disconnects
 ```
@@ -94,8 +95,7 @@ hk11ctl --address ADDR notify TEXT [--title PC] [--slot 0x21]
 ```
 
 - `notify` pushes one notification and prints `submitted (N writes)`, plus
-  `, truncated M characters` when the text exceeded the watch's 200-character
-  display limit measured with ASCII. The sender joins `--title` and `TEXT` with a colon. The watch splits at the first colon. `--slot` sets the wire slot (`0x03` SMS, `0x0A` WhatsApp, `0x21` Other).
+  `, truncated M characters` when the text exceeded the observed 200-byte UTF-8 body limit. The sender joins `--title` and `TEXT` with a colon. The watch splits at the first colon. `--slot` sets the wire slot (`0x03` SMS, `0x0A` WhatsApp, `0x21` Other).
 
 - `battery` listens up to `--timeout` (default 70s) for an unsolicited AB/91;
   prints `Battery: N%`.
@@ -131,8 +131,9 @@ hk11ctl --address ADDR notify TEXT [--title PC] [--slot 0x21]
 - `send_barrage(data, text, progress)` uses the existing session and matches
   file acknowledgements. It attempts to restore normal speed and stop file
   notifications on success or failure. Visible scrolling is checked on the watch.
-- The digital watch-face workflow is local preview and export for the Android
-  installer. There is no desktop installation action.
+- The watch-face studio supports local digital and analog templates, component
+  editing, asset replacement, and WF or Android resource export. Installation
+  uses the Android sender.
 
 ## Tests
 

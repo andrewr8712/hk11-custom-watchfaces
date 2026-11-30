@@ -31,8 +31,8 @@ The GUI shares the CLI/TUI Bluetooth session on Linux. It supports scanning
 and manual connection, passive battery reports, serial read and reveal,
 navigation-status queries, Find Device, explicit 12/24-hour clock changes,
 and session logs. The dashboard artwork illustrates the example Ember face.
-The **Watch Faces** page previews a local digital face at 10:08 and exports
-a `.bin` for the existing Android installer. **Scrolling Text** previews a
+The **Watch Faces** page includes a [face studio](#watch-face-studio) and quick
+digital builder. **Scrolling Text** previews a
 single-line message and sends it to the connected watch, with block progress.
 Scrolling text requires Noto Sans at
 `/usr/share/fonts/noto/NotoSans-Regular.ttf`. Start with a short message.
@@ -46,7 +46,29 @@ Use Python 3.12 or 3.13 for the GUI. The first command uses an offline fake
 watch. For a live session, temporarily disconnect Wearfit, then scan or
 supply the watch's BLE address with `--address WATCH_ADDRESS`. Close the
 GUI or click Disconnect before reconnecting Wearfit. The user confirmed a
-live GUI connection on the tested watch. A short scrolling message was confirmed on the physical display. The dashboard also lets you send a manual notification titled **PC**. Both GUI and CLI senders trim bodies locally at 200 characters and report the count trimmed. The watch limit was measured with ASCII.
+live GUI connection on the tested watch. A short scrolling message was confirmed on the physical display. The dashboard also lets you send a manual notification titled **PC**. Both GUI and CLI senders trim bodies to the observed 200-byte UTF-8 limit, keeping complete characters and reporting the count trimmed.
+
+## Watch-face studio
+
+Open a local WF file or select an [included template](../examples/watchfaces/README.md)
+from the dropdown to load it immediately.
+The [design collection](../examples/watchfaces/art/README.md) includes four
+retail homages and three original faces.
+The [imported pack](../examples/watchfaces/imported-pack/) and
+[art pack](../examples/watchfaces/imported-art-pack/) each add 12 digital
+templates with their source PNGs and previews.
+Preview with sample time, battery percentage and gauge frame, weather icon and
+temperature, or animation frame. Sample values model the layout and are
+separate from watch telemetry. Shortcut rectangles and analog pivots are
+illustrative. The meaning of unknown fields remains unassigned.
+
+Choose a component to view its artwork, record fields, and PA codec. Edit
+coordinates or parameter values, choose a source with **Add overlays from template…**, remove a
+component, or replace an asset with a same-size PNG. Replacement preserves
+the codec and applies to every component that shares that asset. Save a PNG
+to extract an asset. Save a face as `.bin`, or export `transfer.dat` for
+the [Android build](../README.md#building-the-android-sender). Desktop BLE
+face activation still needs hardware verification.
 
 ## Standalone probes
 

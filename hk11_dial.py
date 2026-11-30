@@ -100,24 +100,35 @@ def decode_asset(data):
     return image
 
 
-def encode_asset(image):
+def encode_asset(image, codec=0x0200):
     image = image.convert("RGBA")
     width, height = image.size
+    if codec not in (0x0100, 0x011E, 0x0200, 0x021E):
+        raise ValueError(f"Unsupported PA codec {codec:#06x}")
+    if not (0 < width <= 2048 and 0 < height <= 4096):
+        raise ValueError("Unsupported PA bitmap dimensions")
+    if codec & 0xFF == 0x1E:
+        rows = (
+            image.crop((x, y, x + 31, y + 31)).tobytes()
+            for y in range(0, height, 30) for x in range(0, width, 30)
+        )
+    else:
+        rows = (image.crop((0, y, width, y + 1)).tobytes() for y in range(height))
     stream = bytearray()
     offsets = [0]
-    for y in range(height):
-        row = image.crop((0, y, width, y + 1)).tobytes()
+    for row in rows:
         colors = [(a, (r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)) for r, g, b, a in zip(row[::4], row[1::4], row[2::4], row[3::4])]
+        row_width = len(colors)
         i = 0
-        while i < width:
+        while i < row_width:
             alpha, color = colors[i]
             end = i + 1
-            while end < min(i + 63, width) and colors[end] == (alpha, color):
+            while end < min(i + 63, row_width) and colors[end] == (alpha, color):
                 end += 1
             stream.extend(pack("<BBH", 128 | (end - i), alpha, color))
             i = end
-            while end < min(i + 63, width) and colors[end][0] == alpha:
-                if end + 1 < width and colors[end] == colors[end + 1]:
+            while end < min(i + 63, row_width) and colors[end][0] == alpha:
+                if end + 1 < row_width and colors[end] == colors[end + 1]:
                     break
                 end += 1
             if end > i:
@@ -125,12 +136,14 @@ def encode_asset(image):
                 stream.extend(b"".join(pack("<H", value) for _, value in colors[i:end]))
                 i = end
         offsets.append(len(stream))
-    step = round(len(stream) / height)
+    step = round(len(stream) / (len(offsets) - 1))
     deltas = [offset - i * step for i, offset in enumerate(offsets)]
-    if not all(-32768 <= n <= 32767 for n in deltas):
+    entry = Struct("<b" if codec >> 8 == 1 else "<h")
+    limit = 1 << (8 * entry.size - 1)
+    if step > 65535 or not all(-limit <= n < limit for n in deltas):
         raise ValueError("Image exceeds PA row-delta range")
-    return (BITMAP.pack(b"PA", 256, width, height, 512, step, bytes(4))
-            + b"".join(pack("<h", n) for n in deltas) + stream)
+    return (BITMAP.pack(b"PA", 256, width, height, codec, step, bytes(4))
+            + b"".join(entry.pack(n) for n in deltas) + stream)
 
 
 def extract(source, output):

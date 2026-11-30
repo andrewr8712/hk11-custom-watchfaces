@@ -93,6 +93,13 @@ class ControlFramesTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             truncate_notification(b'bytes')
 
+    def test_notification_limit_preserves_complete_utf8_characters(self):
+        prefix = 'é' * 90 + '[A]' + 'é' * 8
+        source = prefix + 'é' * 7 + '[END]'
+        self.assertEqual(len(prefix.encode('utf-8')), 199)
+        self.assertEqual(truncate_notification(source), (prefix, 12))
+        self.assertEqual(truncate_notification('a' * 198 + 'é' + 'b'), ('a' * 198 + 'é', 1))
+
     def test_notification_content_rejects_bad_arguments(self):
         for slot in (-1, 256, True, 1.5, 'x'):
             with self.assertRaises((ValueError, TypeError)):
