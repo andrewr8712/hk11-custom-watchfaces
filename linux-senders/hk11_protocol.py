@@ -89,3 +89,15 @@ def parse_battery(data: bytes) -> int | None:
     if len(data) == 8 and data[:7] == bytes.fromhex('ab 00 05 ff 91 80 00') and data[7] <= 100:
         return data[7]
     return None
+
+
+def parse_serial(data: bytes) -> str | None:
+    """Decode the 0xAA serial reply: AB header with opcode 0xAA and ASCII payload."""
+    data = bytes(data)
+    if (len(data) > 6 and data[0] == 0xAB and data[4] == 0xAA
+            and int.from_bytes(data[1:3], 'big') == len(data) - 3):
+        try:
+            return data[6:].decode('ascii')
+        except UnicodeDecodeError:
+            return None
+    return None
