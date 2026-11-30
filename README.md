@@ -1,12 +1,26 @@
-# HK11 PRO-A watch faces and Bluetooth protocol
+# HK11 PRO-A Linux controller and watch-face tools
 
-This project documents the custom watch face format and Bluetooth Low Energy (BLE) protocol of the **HK11 PRO-A**, tested on firmware **3.07**, project **7678**. It includes an Android watch face installer, a Linux desktop controller, terminal tools, and protocol notes that distinguish direct PC tests from commands observed in Wearfit Pro. Other watches sold under similar names may behave differently.
+Connect to the **HK11 PRO-A** from Linux, build custom watch faces, and explore its Bluetooth Low Energy (BLE) protocol. The project includes a desktop GUI, terminal tools, an Android watch-face installer, and protocol notes for developers. Testing covers firmware **3.07**, project **7678**. Other watches sold under similar names may behave differently.
 
-- **Make or install a watch face:** follow the Android guide below or read the [WF format and transfer specification](SPECIFICATION.md). Northline and Ember both installed on the watch; Northline was observed updating live time. Ember is included as a fixture.
-- **Connect from Linux:** start the [desktop GUI, interactive TUI, or CLI](linux-senders/README.md). See the hardware coverage notes before sending commands.
-- **Implement another feature:** check the [BLE protocol and coverage notes](docs/ble-protocol.md) before replaying a frame. A captured write is not proof that a PC can reproduce its effect.
+## Connect from Linux
 
-## Start with the example
+From the repository root, launch the desktop GUI with [uv](https://docs.astral.sh/uv/) and Python 3.12:
+
+```sh
+uv run --locked --extra gui --python 3.12 python linux-senders/hk11_gui.py
+```
+
+Temporarily disconnect Wearfit Pro, then click **Scan** and select the watch, or enter its BLE data address manually. Click **Connect**. Keep the watch paired. Disconnect the GUI before reconnecting Wearfit. Add `--demo` to launch with a simulated watch for offline exploration.
+
+| Tool | What it does | Verification |
+| --- | --- | --- |
+| Desktop GUI | Shows passive battery updates and serial information, queries navigation status, triggers Find Device, and sets 12/24-hour clock format. Also previews and exports faces and sends scrolling text. | A live GUI connection was confirmed. The desktop scrolling-text transfer passed offline checks, and the standalone Linux sender displayed short ASCII and accented messages on the watch. |
+| Terminal UI and CLI | Expose the core battery, serial, navigation status, Find Device, and clock-format functions. | The TUI passed a live smoke test. Standalone CLI battery worked on hardware, with intermittent discovery or GATT failures in later CLI sessions. |
+| Android face installer | Sends a compatible `.bin` to the watch over BLE. | Northline and Ember visibly activated. Northline was observed updating live time. The desktop GUI exports files for this installer. |
+
+See the [Linux tools guide](linux-senders/README.md) for terminal commands, dependencies, and troubleshooting. The [BLE protocol notes](docs/ble-protocol.md) distinguish PC-verified behavior from Wearfit captures. Navigation status returns undecoded fields. Actual route guidance and PC watch-face activation remain unverified.
+
+## Install a watch face with Android
 
 The reference sender runs on an Android phone. A computer runs ADB over USB or Wi-Fi. The phone sends the file to the watch over BLE. The sender requires Android 13 or newer and was tested on Android 17. You need a phone already connected to the watch, the watch’s BLE address, and a computer with ADB, Python 3, JDK 21, Android SDK Platform 35, Android Build Tools 36.0.0, and the `zip` command. [Android’s ADB setup guide](https://developer.android.com/tools/adb)
 
@@ -29,7 +43,7 @@ If the helper cannot discover the file service, verify the BLE address and recon
 
 ## Design a face
 
-The reference builder supports a minimal digital layout. Supply a **320 × 385** RGBA PNG for the background and a **41 × 550** RGBA PNG containing ten **41 × 55** digit glyphs stacked from top to bottom in order **0–9**. Keep the area around the clock clear and draw the colon into the background. The watch fills in the current hours and minutes from the digit strip.
+The desktop GUI's **Watch Faces** page previews and exports the minimal digital layout. Supply a **320 × 385** RGBA PNG for the background and a **41 × 550** RGBA PNG containing ten **41 × 55** digit glyphs stacked from top to bottom in order **0–9**. Keep the area around the clock clear and draw the colon into the background. The watch fills in the current hours and minutes from the digit strip. The command-line builder uses the same format:
 
 ```sh
 python3 -m venv .venv
